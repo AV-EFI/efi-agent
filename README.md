@@ -3,6 +3,12 @@ License: MIT
 
 # efi-agent
 
+> **Note:** efi-agent is now developed as part of the AVefi API in
+> [AV-EFI/api](https://github.com/AV-EFI/api) (`app/efi_agent/`). This
+> repository holds an older copy. Installation, usage and the new `submit`
+> command are documented in
+> [docs/efi-agent](https://github.com/AV-EFI/api/blob/main/docs/efi-agent/README.md).
+
 Register PIDs according to the [AVefi schema][] from the command line.
 
 ## Usage
