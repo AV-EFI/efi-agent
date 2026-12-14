@@ -104,18 +104,10 @@ class Scheduler:
             self.add_reference(handler, attr_name, id)
 
     def add_reference(self, handler, attr_name, record_id):
-        def _raise_on_loop(handler, seen=[]):
-            for key in handler.iter_hashable_ids():
-                for check_handler, check_attr in self.referencing.get(key, []):
-                    if check_attr == attr_name:
-                        if check_handler in seen:
-                            raise ValueError(
-                                f"{attr_name} loop detected while processing"
-                                f" {record_id}")
-                        seen.append(handler)
-                        raise_on_loop(check_handler, seen=seen)
-
-        _raise_on_loop(handler)
+        # Reference cycles are reported by graphlib when the dependency
+        # graph is sorted (CycleError), see submit(). The loop check
+        # that used to be here called an undefined name and shared its
+        # ``seen`` list between calls; AV-EFI/api dropped it as well.
         self.referencing[record_id].append((handler, attr_name))
 
     def skip_previously_logged_tasks(self):
@@ -227,12 +219,20 @@ class Scheduler:
         self.skip_previously_logged_tasks()
         sorter = graphlib.TopologicalSorter(self.prepare_dependency_graph())
         try:
-            for task in sorter.static_order():
+            order = list(sorter.static_order())
+        except graphlib.CycleError as e:
+            cycle = ' -> '.join(
+                str(task.handler.local_id or task.handler.pid)
+                for task in e.args[1])
+            raise ValueError(
+                f"Reference cycle between records: {cycle}") from e
+        for task in order:
+            try:
                 task.execute()
-        except Exception as e:
-            id = task.handler.local_id or task.handler.pid
-            raise RuntimeError(
-                f"Failed {task.operation.name} on record {id}") from e
+            except Exception as e:
+                id = task.handler.local_id or task.handler.pid
+                raise RuntimeError(
+                    f"Failed {task.operation.name} on record {id}") from e
 
 
 class Task:
