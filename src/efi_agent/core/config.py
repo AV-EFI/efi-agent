@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import json
 import pathlib
 
@@ -22,18 +20,18 @@ settings = Settings()
 
 def get_credentials(prefix: str) -> dict:
     result = {}
-    credentials_path = CONFIG_DIR / 'credentials.json'
+    credentials_path = CONFIG_DIR / "credentials.json"
     with credentials_path.open() as f:
         credentials = json.load(f)
     for creds in credentials:
-        if creds['prefix'] == prefix:
+        if creds["prefix"] == prefix:
             break
     else:
         raise RuntimeError(f"Did not find credentials for prefix {prefix}")
-    base_url = creds['base_url']
-    if base_url.endswith('/'):
-        result['base_url'] = base_url
+    base_url = creds["base_url"]
+    if base_url.endswith("/"):
+        result["base_url"] = base_url
     else:
-        result['base_url'] = f"{base_url}/"
-    result['auth'] = BasicAuth(creds['username'], creds['password'])
+        result["base_url"] = f"{base_url}/"
+    result["auth"] = BasicAuth(creds["username"], creds["password"])
     return result

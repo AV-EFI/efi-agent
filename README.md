@@ -14,7 +14,7 @@ $ efi-agent push --help
 Usage: efi-agent push [OPTIONS] INPUT_FILE
 
   Push AVefi records to the handle system, updating or creating PIDs.
-  
+
 Options:
   -j, --journal FILE  Journal where actions on PIDs are to be recorded.
   -p, --profile FILE  Profile for the described_by slot in the AVefi schema.
