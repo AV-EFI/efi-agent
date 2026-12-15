@@ -135,6 +135,8 @@ and items. Do not use the placeholder issuer
   `SuppliedDevisedTitle`. `PreferredTitle` is only allowed for works.
 - **Dates** follow ISO 8601 / EDTF: `1958`, `1958-05-03`, `1952/1953`,
   `1958~` (approximately), `1958?` (uncertain).
+- **`same_as` on items** points to PIDs (`avefi:AVefiResource`) or DOIs
+  only, not to local identifiers (since av-efi-schema 0.8).
 - **Withdrawn items**: `has_access_status: Removed` is only accepted for
   items that already have a PID. An item that was never registered is
   simply left out.

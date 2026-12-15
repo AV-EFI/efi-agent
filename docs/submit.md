@@ -83,8 +83,8 @@ sequenceDiagram
 Progress is written to the terminal:
 
 ```text
-INFO efi_agent.submit: Read 9 records, 0 of them already have a PID in the journal
-INFO efi_agent.submit: Split into 1 submissions
+INFO efi_agent.delivery: Read 9 records, 0 of them already have a PID in the journal
+INFO efi_agent.delivery: Split into 1 submissions
 INFO efi_agent.submit: Submission 1 accepted: 9 records, token 3f0c…
 INFO efi_agent.submit: Submission 1 succeeded, 9 journal entries
 ```

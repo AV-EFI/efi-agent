@@ -23,6 +23,8 @@ The documentation for data providers is in [docs/](docs/README.md):
 
 - [Preparing records](docs/records.md)
 - [Delivering with `submit`](docs/submit.md)
+- [Reference scenario: HDF](docs/example-hdf.md)
+- [Using efi-agent from Python](docs/library.md)
 - [The PID journal](docs/journal.md)
 - [Troubleshooting](docs/troubleshooting.md)
 

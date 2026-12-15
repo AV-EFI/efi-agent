@@ -12,6 +12,8 @@ before.
 |---|---|
 | [Preparing records](records.md) | File format, the three record types, local identifiers, checking files before delivery |
 | [Delivering with `submit`](submit.md) | Delivery through the AVefi API, collecting results later with `status` |
+| [Reference scenario: HDF](example-hdf.md) | A complete delivery of 32,204 records, from the preview to later updates |
+| [Using efi-agent from Python](library.md) | `deliver`, `collect` and `prepare` for converters such as collections2efi |
 | [The PID journal](journal.md) | What the journal records and why you must keep it |
 | [Troubleshooting](troubleshooting.md) | Error messages and what to do about them |
 
@@ -42,7 +44,8 @@ Commands:
   submit  Submit AVefi records to the AVefi API, creating or updating PIDs.
 ```
 
-Update later with `uv tool upgrade efi-agent`. With pip, use a virtual
+`efi-agent --version` shows the installed version. Update later with
+`uv tool upgrade efi-agent`. With pip, use a virtual
 environment:
 
 ```console
