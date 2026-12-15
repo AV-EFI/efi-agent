@@ -21,12 +21,7 @@ import click
 from .cli import cli_main
 from .packaging import (
     PackagingError,
-    apply_journal,
-    connected_groups,
-    journal_pids,
     load_records,
-    pack,
-    parse_record,
 )
 from .submission_client import (
     FINISHED,
@@ -110,7 +105,8 @@ def check_api_url(url: str) -> None:
     )
 
 
-def _read_json(path: pathlib.Path, default):
+def read_json(path: pathlib.Path, default):
+    """Return the JSON content of ``path``, or ``default`` if missing."""
     if not path.exists() or path.stat().st_size == 0:
         return default
     with path.open() as f:
@@ -152,15 +148,8 @@ def _report_rejection(label: str, exc: Rejected) -> None:
         log.error("  %s", _describe(diagnostic))
 
 
-def _check_or_exit(records: list[dict]) -> None:
-    """Run the local checks; report the problems and exit if any."""
-    try:
-        result = check_records([parse_record(r) for r in records])
-    except Exception:
-        log.exception("Could not parse the records")
-        sys.exit(1)
-    if result.passed:
-        return
+def _report_invalid(result: CheckResult) -> None:
+    """Log the problems the local checks found."""
     log.error(
         "The records failed the checks (%s diagnostics, %s invalid"
         " records, %s dependants); nothing submitted",
@@ -179,7 +168,6 @@ def _check_or_exit(records: list[dict]) -> None:
         "'avefi-validate --remove-invalid FILE' drops invalid records"
         " and their dependants"
     )
-    sys.exit(1)
 
 
 def merge_journal(journal: list[dict], token: str, entries) -> int:
@@ -257,7 +245,7 @@ class _Run:
         self.pid_journal = pid_journal
         self.journal_path = journal_path
         self.state_path = state_path
-        self.state = _read_json(state_path, {"submissions": {}})
+        self.state = read_json(state_path, {"submissions": {}})
         self.jobs = self.state.setdefault("submissions", {})
         self.labels = {}
         self.in_flight = {}
@@ -601,9 +589,15 @@ def _api_options(command):
     return command
 
 
+def state_path_for(journal_path) -> pathlib.Path:
+    """Return the default state file of a journal: JOURNAL.state.json."""
+    journal_path = pathlib.Path(journal_path)
+    return journal_path.with_name(journal_path.name + ".state.json")
+
+
 def _paths(journal: str, state: str | None):
     return pathlib.Path(journal), pathlib.Path(
-        state or f"{journal}.state.json"
+        state or state_path_for(journal)
     )
 
 
@@ -686,33 +680,29 @@ def submit(
         if not username:
             raise click.UsageError("--username is required")
     journal_path, state_path = _paths(journal, state)
-    pid_journal = _read_json(journal_path, [])
+    pid_journal = read_json(journal_path, [])
+
+    # Imported here: delivery builds on this module.
+    from .delivery import InvalidRecords, prepare
 
     records = load_records(pathlib.Path(p) for p in input_files)
-    originals = json.loads(json.dumps(records))
-    assigned = apply_journal(records, journal_pids(pid_journal))
-    log.info(
-        "Read %s records, %s of them already have a PID in the journal",
-        len(records),
-        assigned,
-    )
-    if no_check:
-        log.warning("Local checks skipped (--no-check)")
-    else:
-        _check_or_exit(records)
-
     try:
-        packages = pack(
+        packages = prepare(
             records,
-            connected_groups(records),
-            max_records,
-            max_bytes,
-            originals=originals,
+            pid_journal,
+            check=not no_check,
+            max_records=max_records,
+            max_bytes=max_bytes,
         )
+    except InvalidRecords as exc:
+        _report_invalid(exc.result)
+        sys.exit(1)
     except PackagingError as exc:
         log.error("%s", exc)
         sys.exit(1)
-    log.info("Split into %s submissions", len(packages))
+    except ValueError:
+        log.exception("Could not parse the records")
+        sys.exit(1)
 
     if dry_run_dir:
         out = pathlib.Path(dry_run_dir)
@@ -777,7 +767,7 @@ def status(
 
     """
     journal_path, state_path = _paths(journal, state)
-    pid_journal = _read_json(journal_path, [])
+    pid_journal = read_json(journal_path, [])
     with _connect(env, api_url, username) as client:
         result = collect_submissions(
             client,
@@ -794,7 +784,7 @@ def status(
 
 
 def _print_overview(state_path: pathlib.Path) -> None:
-    jobs = _read_json(state_path, {"submissions": {}}).get("submissions", {})
+    jobs = read_json(state_path, {"submissions": {}}).get("submissions", {})
     for job in jobs.values():
         click.echo(
             f"{job.get('status', '?'):<10} {job.get('records', '?'):>6}"

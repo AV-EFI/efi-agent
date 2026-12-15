@@ -1,6 +1,6 @@
 [project]
 name = "efi-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Deliver AVefi records to the AVefi API, creating or updating PIDs"
 authors = [
     {name = "AVefi Working Group", email = "contact@av-efi.net"},
