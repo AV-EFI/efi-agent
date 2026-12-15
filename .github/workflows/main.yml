@@ -1,6 +1,6 @@
 # Pipeline layout (see README "Development"):
-#   quality-checks   lint (+ tests later): every pull request and
-#                    pushes to main
+#   quality-checks   lint: every pull request and pushes to main
+#   tests            pytest on Python 3.11 and 3.15: the same events
 #   build-image      pull requests only: builds and smoke-tests the
 #                    image, never pushes
 #   publish-image    pushes to main in AV-EFI/efi-agent only: builds,
@@ -73,14 +73,37 @@ jobs:
             .venv
           key: uv-${{ hashFiles('uv.lock') }}
 
-  # Add a `tests` job here once tests exist. It runs in parallel with
-  # the other jobs; add it to both `needs` lists below.
+  tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Oldest supported version and the one used for development.
+        python-version: ["3.11", "3.15"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --group dev --locked
+
+      - name: Run tests
+        run: uv run pytest
 
   # Builds the image for pull requests only, so that a change to the
   # Dockerfile, the lock file or the base image is caught before the
   # merge. No registry credentials are used here.
   build-image:
-    needs: quality-checks
+    needs: [quality-checks, tests]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -121,7 +144,7 @@ jobs:
         run: docker run --rm local/efi-agent:ci --help
 
   publish-image:
-    needs: quality-checks
+    needs: [quality-checks, tests]
     # Publish from the base repository only, never from forks, and
     # never from branches other than main.
     if: >-

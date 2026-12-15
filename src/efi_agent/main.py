@@ -4,7 +4,7 @@ import os
 
 # Importing the command modules registers their commands with cli_main,
 # which is the entry point named in pyproject.toml.
-from . import move_out, push  # noqa: F401
+from . import submit  # noqa: F401
 from .cli import cli_main  # noqa: F401
 
 log = logging.getLogger(__name__)

@@ -1,7 +1,7 @@
 [project]
 name = "efi-agent"
-version = "0.1.0"
-description = "Register PIDs according to the AVefi schema"
+version = "0.2.0"
+description = "Deliver AVefi records to the AVefi API, creating or updating PIDs"
 authors = [
     {name = "AVefi Working Group", email = "contact@av-efi.net"},
 ]
@@ -13,8 +13,7 @@ license = {text = "MIT"}
 dependencies = [
     "avefi_schema @ git+https://github.com/AV-EFI/av-efi-schema.git",
     "click>=8.1.7",
-    "httpx[http2]>=0.28.1",
-    "pydantic-settings>=2.13.1",
+    "httpx>=0.28.1",
 ]
 
 [project.scripts]
@@ -26,8 +25,14 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pytest>=8.3",
     "ruff>=0.15.11",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Lets test modules import shared fixtures from each other.
+pythonpath = ["tests"]
 
 [tool.ruff]
 # Set the maximum line length to 79.

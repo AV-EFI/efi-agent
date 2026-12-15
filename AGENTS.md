@@ -24,6 +24,7 @@ Reference: https://docs.kernel.org/process/coding-assistants.html
 - Run all hooks: `pre-commit run --all-files`
 - Lint: `uv run ruff check --output-format=github`
 - Format: `uv run ruff format --diff`
+- Tests: `uv run pytest`
 
 ## Dependencies
 - Update the lock file: `uv lock --upgrade`
@@ -34,6 +35,8 @@ Reference: https://docs.kernel.org/process/coding-assistants.html
 
 ## Project Structure
 - `src/efi_agent`: Main package
+- `tests`: pytest suite, with a simulated submission API
+- `docs`: Documentation for data providers
 - `.github/workflows/main.yml`: CI workflow
 - `.pre-commit-config.yaml`: Pre-commit hooks
 - `Dockerfile`: Container image
