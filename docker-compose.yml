@@ -6,4 +6,3 @@ services:
     image: ghcr.io/av-efi/efi-agent:latest
     volumes:
       - .:/data:Z
-      - ./config:/data/config:ro

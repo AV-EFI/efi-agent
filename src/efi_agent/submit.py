@@ -215,7 +215,7 @@ def merge_journal(journal: list[dict], token: str, entries) -> int:
     type=click.Path(dir_okay=False, writable=True),
     required=True,
     help="PID journal, read before and extended after each submission."
-    " Journals written by 'push' can be used as well.",
+    " Journals of the former 'push' command work as well.",
 )
 @click.option(
     "--env",

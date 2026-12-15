@@ -7,7 +7,7 @@ FROM docker.io/library/python:3.15-slim-trixie AS python-base
 
 # Image information
 LABEL org.opencontainers.image.source=https://github.com/AV-EFI/efi-agent
-LABEL org.opencontainers.image.description="Register PIDs according to the AVefi schema"
+LABEL org.opencontainers.image.description="Deliver AVefi records to the AVefi API"
 LABEL org.opencontainers.image.licenses=MIT
 
 # Update OS packages and install requirements
