@@ -36,4 +36,16 @@ file similar to this:
 
 This is specified as part of the [AVefi schema][].
 
+## Development
+
+CI is defined in `.github/workflows/main.yml`:
+
+- Quality checks (lint, and tests once they exist) run for every pull
+  request and for pushes to `main`. Pushes to other branches are
+  checked as soon as a pull request exists for them.
+- The Docker image is built, but not published, for every pull request.
+- Only pushes to `main` in the `AV-EFI/efi-agent` repository build and
+  publish the image to `ghcr.io/av-efi/efi-agent`, with a signed build
+  attestation. Forks and other branches never publish.
+
 [AVefi schema]: https://av-efi.github.io/av-efi-schema/

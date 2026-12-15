@@ -1,9 +1,28 @@
-name: Quality checks
+# Pipeline layout (see README "Development"):
+#   quality-checks   lint (+ tests later): every pull request and
+#                    pushes to main
+#   build-image      pull requests only: builds and smoke-tests the
+#                    image, never pushes
+#   publish-image    pushes to main in AV-EFI/efi-agent only: builds,
+#                    pushes to GHCR and attests
+name: CI
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+# Superseded pull request runs are pointless; pushes to main are not
+# cancelled so that a publication that has started can finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PYTHON_VERSION: "3.14"
+  REGISTRY: ghcr.io
+  PYTHON_VERSION: "3.15"
 
 jobs:
   quality-checks:
@@ -53,3 +72,113 @@ jobs:
             ~/.local/share/uv
             .venv
           key: uv-${{ hashFiles('uv.lock') }}
+
+  # Add a `tests` job here once tests exist. It runs in parallel with
+  # the other jobs; add it to both `needs` lists below.
+
+  # Builds the image for pull requests only, so that a change to the
+  # Dockerfile, the lock file or the base image is caught before the
+  # merge. No registry credentials are used here.
+  build-image:
+    needs: quality-checks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Hack working around the lack of case conversion in workflow
+      # syntax: the registry rejects mixed-case image names.
+      - name: Get repository name in lowercase
+        id: lower-repo
+        run: echo "repo=${GITHUB_REPOSITORY@L}" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Extract metadata (labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.lower-repo.outputs.repo }}
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: local/efi-agent:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test entry point
+        run: docker run --rm local/efi-agent:ci --help
+
+  publish-image:
+    needs: quality-checks
+    # Publish from the base repository only, never from forks, and
+    # never from branches other than main.
+    if: >-
+      github.event_name == 'push'
+      && github.ref == 'refs/heads/main'
+      && github.repository == 'AV-EFI/efi-agent'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Get repository name in lowercase
+        id: lower-repo
+        run: echo "repo=${GITHUB_REPOSITORY@L}" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.lower-repo.outputs.repo }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.tags }}
+            ${{ env.REGISTRY }}/${{ steps.lower-repo.outputs.repo }}:latest
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Generate artifact attestation
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ steps.lower-repo.outputs.repo }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
