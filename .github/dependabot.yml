@@ -30,3 +30,9 @@ updates:
       interval: "weekly"
       day: "thursday"
     open-pull-requests-limit: 10
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "thursday"
+    open-pull-requests-limit: 10

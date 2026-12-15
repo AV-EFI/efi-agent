@@ -1,0 +1,10 @@
+# The image only needs the files below; everything else (local logs,
+# sample JSON, virtual environments) stays out of the build context.
+*
+!pyproject.toml
+!uv.lock
+!LICENSE
+!README.md
+!src/
+**/__pycache__
+**/*.py[cod]
