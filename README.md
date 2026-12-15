@@ -3,45 +3,50 @@ License: MIT
 
 # efi-agent
 
-Register PIDs according to the [AVefi schema][] from the command line.
-
-## Usage
+Deliver film records in the [AVefi schema][] to AVefi from the command
+line. `efi-agent submit` checks the records, splits them into submissions
+and sends them to the AVefi API, which registers or updates their PIDs.
 
 ```console
-$ pip install "efi-agent @ git+https://github.com/AV-EFI/efi-agent.git"
-## [...]
-$ efi-agent push --help
-Usage: efi-agent push [OPTIONS] INPUT_FILE
-
-  Push AVefi records to the handle system, updating or creating PIDs.
-
-Options:
-  -j, --journal FILE  Journal where actions on PIDs are to be recorded.
-  -p, --profile FILE  Profile for the described_by slot in the AVefi schema.
-  --prefix TEXT       Prefix to be used when generating handles.
-  --suffix TEXT       Suffix to be used when generating handles.
-  --help              Show this message and exit.
+$ uv tool install git+https://github.com/AV-EFI/efi-agent.git
+$ efi-agent submit --env testbed --username 21.11155/TIB \
+    --journal tib-pids-testbed.json records/*.json
+Password:
 ```
 
-The profile parameter determines who will be recorded as data provider
-in the described_by slots of the generated PIDs. It should be a JSON
-file similar to this:
+`--env` selects the API: `testbed` (https://testbed.av-efi.net/rest/v1) or
+`production` (https://www.av-efi.net/rest/v1). There is no default.
+`efi-agent status` collects results the API had not finished when
+`submit` ended.
 
-```yaml
-{
-  "has_issuer_id": "https://w3id.org/isil/DE-89",
-  "has_issuer_name": "Technische Informationsbibliothek (TIB)",
-}
-```
+The documentation for data providers is in [docs/](docs/README.md):
 
-This is specified as part of the [AVefi schema][].
+- [Preparing records](docs/records.md)
+- [Delivering with `submit`](docs/submit.md)
+- [The PID journal](docs/journal.md)
+- [Troubleshooting](docs/troubleshooting.md)
+
+The validation and the order in which PIDs are written live in the AVefi
+API ([AV-EFI/api](https://github.com/AV-EFI/api)); `efi-agent` is the
+client of its submission endpoints.
 
 ## Development
 
+```console
+$ uv sync --group dev
+$ uv run pytest
+$ pre-commit run --all-files
+```
+
+The code follows the linting rules of
+[efi-conv](https://github.com/AV-EFI/efi-conv) (ruff, numpy docstrings).
+`uv lock --upgrade` picks up the newest av-efi-schema; it is still
+changing, so it is worth doing regularly.
+
 CI is defined in `.github/workflows/main.yml`:
 
-- Quality checks (lint, and tests once they exist) run for every pull
-  request and for pushes to `main`. Pushes to other branches are
+- Quality checks (lint) and tests (Python 3.11 and 3.15) run for every
+  pull request and for pushes to `main`. Pushes to other branches are
   checked as soon as a pull request exists for them.
 - The Docker image is built, but not published, for every pull request.
 - Only pushes to `main` in the `AV-EFI/efi-agent` repository build and
