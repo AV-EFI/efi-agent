@@ -26,8 +26,14 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pytest>=8.3",
     "ruff>=0.15.11",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Lets test modules import shared fixtures from each other.
+pythonpath = ["tests"]
 
 [tool.ruff]
 # Set the maximum line length to 79.
