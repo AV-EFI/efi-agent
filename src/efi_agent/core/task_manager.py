@@ -1,20 +1,16 @@
-# -*- coding: utf-8 -*-
-
 from collections import defaultdict
 import enum
 import graphlib
 import logging
-import pathlib
 
 from avefi_schema import model_pydantic_v2 as efi
 import httpx
 from pydantic import ValidationError
 
-
 log = logging.getLogger(__name__)
 
 
-Operation = enum.Enum('Operation', names='CREATE GET UPDATE')
+Operation = enum.Enum("Operation", names="CREATE GET UPDATE")
 
 
 class UnreferencedError(ValueError):
@@ -22,8 +18,7 @@ class UnreferencedError(ValueError):
 
 
 class Scheduler:
-    """Manage the tasks required to sync a batch of AVefi moving image
-    records with the handle system.
+    """Sync a batch of AVefi moving image records with the handle system.
 
     For input, either provide a file name on initialisation, or add
     records procedurally via the `.add_record()` method. Processing
@@ -70,12 +65,14 @@ class Scheduler:
             input = f.read()
         try:
             efi_records = efi.MovingImageRecords.model_validate_json(
-                input).root
+                input
+            ).root
         except ValidationError as e:
             err0 = e.errors()[0]
-            if err0.get('loc') == () and err0.get('type') == 'list_type':
+            if err0.get("loc") == () and err0.get("type") == "list_type":
                 efi_records = [
-                    efi.MovingImageRecordTypeAdapter.validate_json(input)]
+                    efi.MovingImageRecordTypeAdapter.validate_json(input)
+                ]
             else:
                 raise
         for record in efi_records:
@@ -104,39 +101,34 @@ class Scheduler:
             self.add_reference(handler, attr_name, id)
 
     def add_reference(self, handler, attr_name, record_id):
-        def _raise_on_loop(handler, seen=[]):
-            for key in handler.iter_hashable_ids():
-                for check_handler, check_attr in self.referencing.get(key, []):
-                    if check_attr == attr_name:
-                        if check_handler in seen:
-                            raise ValueError(
-                                f"{attr_name} loop detected while processing"
-                                f" {record_id}")
-                        seen.append(handler)
-                        raise_on_loop(check_handler, seen=seen)
-
-        _raise_on_loop(handler)
+        # Reference cycles are reported by graphlib when the dependency
+        # graph is sorted (CycleError), see submit(). The loop check
+        # that used to be here called an undefined name and shared its
+        # ``seen`` list between calls; AV-EFI/api dropped it as well.
         self.referencing[record_id].append((handler, attr_name))
 
     def skip_previously_logged_tasks(self):
         skip_count = 0
         for entry in self.result_log:
             handler = None
-            local_id = entry['local_id']
+            local_id = entry["local_id"]
             if local_id:
                 handler = self.handler_lookup.get(
-                    hashable_id(efi.LocalResource(id=local_id)))
+                    hashable_id(efi.LocalResource(id=local_id))
+                )
             if not handler:
                 handler = self.handler_lookup.get(
-                    hashable_id(efi.AVefiResource(id=entry['pid'])))
+                    hashable_id(efi.AVefiResource(id=entry["pid"]))
+                )
             if handler and handler.record:
                 if not handler.pid:
-                    handler.pid = entry['pid']
-                elif handler.pid != entry['pid']:
+                    handler.pid = entry["pid"]
+                elif handler.pid != entry["pid"]:
                     raise RuntimeError(
                         f"Conflicting PIDs for the same record:"
-                        f" {handler.pid} != {entry['pid']}")
-                op = getattr(Operation, entry['action'])
+                        f" {handler.pid} != {entry['pid']}"
+                    )
+                op = getattr(Operation, entry["action"])
                 try:
                     del handler.tasks[op]
                 except KeyError:
@@ -145,7 +137,8 @@ class Scheduler:
                     skip_count += 1
         if skip_count:
             log.info(
-                f"Skipping {skip_count} tasks logged as complete in journal")
+                f"Skipping {skip_count} tasks logged as complete in journal"
+            )
 
     def record_reverse_dependencies(self):
         """Make handlers aware of down-stream references.
@@ -156,12 +149,14 @@ class Scheduler:
         """
         for key, refs in self.referencing.items():
             handler = self.handler_lookup.get(key)
-            if not handler and key[0] == 'avefi:LocalResource':
+            if not handler and key[0] == "avefi:LocalResource":
                 raise ValueError(
-                    f"Unresolveable reference to {key} in input data")
+                    f"Unresolveable reference to {key} in input data"
+                )
             for ref_handler, attr_name in refs:
-                if attr_name == 'is_item_of' \
-                   and ref_handler.tasks.get(Operation.CREATE):
+                if attr_name == "is_item_of" and ref_handler.tasks.get(
+                    Operation.CREATE
+                ):
                     if not handler:
                         handler = Handler(self, pid=key[1])
                         self.handlers.insert(0, handler)
@@ -169,7 +164,7 @@ class Scheduler:
                     handler.add_task(Operation.UPDATE)
             if handler:
                 handler.referenced_by.extend(refs)
-                if handler.pid and key[0] != 'avefi:AVefiResource':
+                if handler.pid and key[0] != "avefi:AVefiResource":
                     handler.update_references()
 
     def prepare_dependency_graph(self):
@@ -192,14 +187,19 @@ class Scheduler:
         """
         graph = defaultdict(set)
         for handler in self.handlers:
-            if handler.tasks.get(Operation.CREATE) \
-               and not isinstance(handler.record, efi.Item) \
-               and not handler.referenced_by \
-               and not (isinstance(handler.record, efi.WorkVariant)
-                        and handler.record.type == "Analytic"
-                        and handler.record.is_part_of):
+            if (
+                handler.tasks.get(Operation.CREATE)
+                and not isinstance(handler.record, efi.Item)
+                and not handler.referenced_by
+                and not (
+                    isinstance(handler.record, efi.WorkVariant)
+                    and handler.record.type == "Analytic"
+                    and handler.record.is_part_of
+                )
+            ):
                 raise UnreferencedError(
-                    f"No item provided for {handler.local_id}")
+                    f"No item provided for {handler.local_id}"
+                )
             dependencies = set()
             for attr_name, id in handler.iter_links():
                 dep = self.handler_lookup.get(id)
@@ -210,7 +210,7 @@ class Scheduler:
                 if dep_create_task:
                     dependencies.add(dep_create_task)
                 if dep_update_task:
-                    if attr_name == 'is_item_of':
+                    if attr_name == "is_item_of":
                         item_create_task = handler.tasks.get(Operation.CREATE)
                         if item_create_task:
                             graph[dep_update_task].add(item_create_task)
@@ -227,12 +227,23 @@ class Scheduler:
         self.skip_previously_logged_tasks()
         sorter = graphlib.TopologicalSorter(self.prepare_dependency_graph())
         try:
-            for task in sorter.static_order():
+            order = list(sorter.static_order())
+        except graphlib.CycleError as e:
+            cycle = " -> ".join(
+                str(task.handler.local_id or task.handler.pid)
+                for task in e.args[1]
+            )
+            raise ValueError(
+                f"Reference cycle between records: {cycle}"
+            ) from e
+        for task in order:
+            try:
                 task.execute()
-        except Exception as e:
-            id = task.handler.local_id or task.handler.pid
-            raise RuntimeError(
-                f"Failed {task.operation.name} on record {id}") from e
+            except Exception as e:
+                id = task.handler.local_id or task.handler.pid
+                raise RuntimeError(
+                    f"Failed {task.operation.name} on record {id}"
+                ) from e
 
 
 class Task:
@@ -244,20 +255,24 @@ class Task:
         self.done = False
 
     def __hash__(self):
+        """Hash by name, so tasks and handlers can be graph nodes."""
         return hash(self.name)
 
     def execute(self):
         handler = self.handler
         if self.operation == Operation.CREATE:
-            if handler.record.category == 'avefi:Manifestation' \
-               and handler.record.has_item:
+            if (
+                handler.record.category == "avefi:Manifestation"
+                and handler.record.has_item
+            ):
                 handler.record.has_item = []
             r = self.client.create(handler.record)
             handler.pid, handler.record = self.client.efi_from_response(r)
         else:
             # must be an update then
-            if not handler.record \
-               or isinstance(handler.record, efi.Manifestation):
+            if not handler.record or isinstance(
+                handler.record, efi.Manifestation
+            ):
                 has_item = []
                 if not handler.tasks.get(Operation.CREATE):
                     try:
@@ -266,7 +281,8 @@ class Task:
                         if e.response.status_code == 404 and handler.record:
                             log.warning(
                                 f"PID '{handler.pid}' did not exist when"
-                                f" trying to update, creating it instead")
+                                f" trying to update, creating it instead"
+                            )
                             pass
                         else:
                             raise
@@ -274,27 +290,34 @@ class Task:
                         # Note that old record potentially does not
                         # validate against current schema yet
                         pid, json_record = self.client.efi_from_response(
-                            r, unvalidated_json=True)
+                            r, unvalidated_json=True
+                        )
                         # Todo: Update references if PID has become an alias
                         if pid != handler.pid:
                             raise RuntimeError(
-                                f"PID for manifestation changed from {handler.pid}"
-                                f" to {pid}")
+                                f"PID for manifestation changed from"
+                                f" {handler.pid} to {pid}"
+                            )
                         if not handler.record:
-                            handler.record = \
+                            handler.record = (
                                 efi.MovingImageRecordTypeAdapter.validate(
-                                    json_record)
+                                    json_record
+                                )
+                            )
                             has_item = handler.record.has_item
                         else:
                             has_item = [
                                 efi.AVefiResource.model_validate(i)
-                                for i in json_record.get('has_item', [])]
+                                for i in json_record.get("has_item", [])
+                            ]
                 for item_handler in _filter_by(
-                        handler.referenced_by, 'is_item_of'):
+                    handler.referenced_by, "is_item_of"
+                ):
                     item_id = efi.AVefiResource(id=item_handler.pid)
                     if item_id in has_item:
                         continue
-                    # We do not expect alias PIDs for items, so leave it at that
+                    # We do not expect alias PIDs for items, so leave it
+                    # at that
                     has_item.append(item_id)
                 handler.record.has_item = has_item
             r = self.client.update(handler.pid, handler.record)
@@ -303,13 +326,13 @@ class Task:
 
         # log results
         entry = {
-            'action': self.operation.name,
-            'pid': handler.pid,
+            "action": self.operation.name,
+            "pid": handler.pid,
         }
         if handler.record:
             if handler.local_id:
-                entry['local_id'] = handler.local_id
-            entry['record_type'] = handler.record.__class__.__name__
+                entry["local_id"] = handler.local_id
+            entry["record_type"] = handler.record.__class__.__name__
         handler.scheduler.result_log.append(entry)
         log.info(entry)
         self.done = True
@@ -322,7 +345,7 @@ def _filter_by(required_by_list, attr_name):
 
 
 class Handler:
-    """Care taker for one record / PID
+    """Care taker for one record / PID.
 
     An instance of this class owns all scheduled tasks related to a
     single PID.
@@ -337,6 +360,7 @@ class Handler:
         The persistent identifier as a string.
 
     """
+
     def __init__(self, scheduler, record=None, pid=None):
         self.scheduler = scheduler
         self.record = record
@@ -348,25 +372,27 @@ class Handler:
             for key in self.iter_hashable_ids():
                 if key in scheduler.handler_lookup:
                     raise RuntimeError(
-                        f"Multiple records with the same identifier: {key}")
+                        f"Multiple records with the same identifier: {key}"
+                    )
                 scheduler.handler_lookup[key] = self
-                if key[0] == 'avefi:AVefiResource':
+                if key[0] == "avefi:AVefiResource":
                     if not pid:
                         pid = key[1]
                     elif key[1] != pid:
                         raise ValueError(
                             f"Two PIDs provided for the same record"
-                            f" ({pid}, {key[1]})")
-                elif key[0] == 'avefi:LocalResource':
-                    if not self.local_id:
-                        self.local_id = key[1]
+                            f" ({pid}, {key[1]})"
+                        )
+                elif key[0] == "avefi:LocalResource" and not self.local_id:
+                    self.local_id = key[1]
         else:
-            self.name = ('avefi:AVefiResource', pid)
+            self.name = ("avefi:AVefiResource", pid)
         if pid:
             # TODO: Uncomment once we actually do merging
             # if isinstance(record, efi.WorkVariant):
             #     raise NotImplementedError(
-            #         "Update of a Work/Variant is not implemented yet ({pid})")
+            #         "Update of a Work/Variant is not implemented yet"
+            #         f" ({pid})")
             operation = Operation.UPDATE
             self._pid = pid
         else:
@@ -380,6 +406,7 @@ class Handler:
         return task
 
     def __hash__(self):
+        """Hash by name, so tasks and handlers can be graph nodes."""
         return hash(self.name)
 
     @property
@@ -396,9 +423,14 @@ class Handler:
     def update_references(self):
         def _get_pid(record_id):
             dep = self.scheduler.handler_lookup.get(hashable_id(record_id))
-            if dep and dep.pid \
-               and (dep.pid != record_id.id \
-                    or not isinstance(record_id, efi.AVefiResource)):
+            if (
+                dep
+                and dep.pid
+                and (
+                    dep.pid != record_id.id
+                    or not isinstance(record_id, efi.AVefiResource)
+                )
+            ):
                 return efi.AVefiResource(id=dep.pid)
             return None
 
@@ -421,15 +453,16 @@ class Handler:
 
     def iter_links(self):
         if isinstance(self.record, efi.WorkVariant):
-            link_attributes = ('is_part_of', 'is_variant_of')
+            link_attributes = ("is_part_of", "is_variant_of")
         elif isinstance(self.record, efi.Manifestation):
             # Ignore has_item here and deal with that later
-            link_attributes = ('is_manifestation_of', 'same_as')
+            link_attributes = ("is_manifestation_of", "same_as")
         elif isinstance(self.record, efi.Item):
-            link_attributes = ('is_item_of', 'is_copy_of', 'is_derivative_of')
+            link_attributes = ("is_item_of", "is_copy_of", "is_derivative_of")
         else:
             raise ValueError(
-                f"Cannot handle {type(self.record)} (record={self.record})")
+                f"Cannot handle {type(self.record)} (record={self.record})"
+            )
         for attr_name in link_attributes:
             attr = getattr(self.record, attr_name)
             if attr is None:
