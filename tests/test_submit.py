@@ -1,5 +1,6 @@
 """``efi-agent submit`` against a simulated submission API."""
 
+import itertools
 import json
 
 import click
@@ -14,8 +15,10 @@ from efi_agent.packaging import connected_groups, pack, parse_record
 from efi_agent.submission_client import SubmissionClient
 from efi_agent.submit import (
     API_URLS,
+    RunResult,
     check_api_url,
     check_records,
+    collect_submissions,
     resolve_api_url,
     run_submissions,
 )
@@ -28,7 +31,8 @@ class FakeApi:
     Records with an AVefiResource identifier are updated, all others
     get a new PID. ``fail_after`` makes a job fail after that many
     operations; ``reject`` answers the next POSTs with 422; ``full``
-    answers the next POSTs with 409.
+    answers the next POSTs with 409; ``hold`` answers that many status
+    requests with "running" before a job is processed.
 
     """
 
@@ -38,6 +42,7 @@ class FakeApi:
         self.fail_after = None
         self.reject = 0
         self.full = 0
+        self.hold = 0
         self.counter = 0
 
     def handler(self, request):
@@ -85,8 +90,13 @@ class FakeApi:
 
     def _status(self, token):
         job = self.jobs[token]
-        if job["status"] == "queued":
-            self._process(job)
+        if job["status"] in ("queued", "running"):
+            if self.hold:
+                self.hold -= 1
+                job["status"] = "running"
+                job.setdefault("journal", [])
+            else:
+                self._process(job)
         done = sum(e["outcome"] == "succeeded" for e in job["journal"])
         return {
             "token": token,
@@ -618,3 +628,150 @@ def test_cli_no_check_leaves_the_checks_to_the_api(api, tmp_path, monkeypatch):
     assert checked.exit_code == 1
     assert unchecked.exit_code == 0, unchecked.output
     assert len(api.posts) == 1
+
+
+def _clock(step=10):
+    """Return a clock that advances ``step`` seconds per reading."""
+    ticks = itertools.count(0, step)
+    return lambda: next(ticks)
+
+
+def test_run_result_exit_codes():
+    assert RunResult().exit_code == 0
+    assert RunResult(pending=2).exit_code == 0
+    assert RunResult(pending=2, timed_out=True).exit_code == 3
+    assert RunResult(problems=1, timed_out=True).exit_code == 1
+    assert not RunResult(pending=2, timed_out=True)
+
+
+def test_timeout_stops_waiting_and_status_collects_later(
+    api, client, tmp_path
+):
+    api.hold = 100
+    packages = _packages(hierarchy(1))
+
+    result, journal = _run(
+        client, tmp_path, packages, timeout=25, clock=_clock()
+    )
+
+    assert result.timed_out and result.pending == 1
+    assert result.exit_code == 3
+    assert journal == []
+
+    api.hold = 0
+    collected = collect_submissions(
+        client,
+        journal,
+        tmp_path / "pids.json",
+        tmp_path / "state.json",
+        wait=False,
+        poll_interval=0,
+        sleep=lambda _: None,
+    )
+
+    assert collected and collected.pending == 0
+    assert [e["local_id"] for e in journal] == ["w1", "m1", "i1.0"]
+    assert len(api.posts) == 1
+
+
+def test_status_waits_until_the_api_has_finished(api, client, tmp_path):
+    _run(client, tmp_path, _packages(hierarchy(1)), wait=False)
+    api.hold = 3
+    journal = []
+
+    result = collect_submissions(
+        client,
+        journal,
+        tmp_path / "pids.json",
+        tmp_path / "state.json",
+        wait=True,
+        poll_interval=0,
+        sleep=lambda _: None,
+    )
+
+    assert result and result.pending == 0
+    assert len(journal) == 3
+
+
+def test_status_without_wait_asks_once(api, client, tmp_path):
+    _run(client, tmp_path, _packages(hierarchy(1)), wait=False)
+    api.hold = 3
+
+    result = collect_submissions(
+        client,
+        [],
+        tmp_path / "pids.json",
+        tmp_path / "state.json",
+        wait=False,
+        poll_interval=0,
+        sleep=lambda _: pytest.fail("must not wait"),
+    )
+
+    assert result and result.pending == 1
+
+
+def test_status_follows_a_given_token_without_state(api, client, tmp_path):
+    accepted = client.submit(json.dumps(hierarchy(1)).encode())
+    journal = []
+
+    result = collect_submissions(
+        client,
+        journal,
+        tmp_path / "pids.json",
+        tmp_path / "state.json",
+        tokens=[accepted.token],
+        wait=False,
+        poll_interval=0,
+    )
+
+    assert result
+    assert len(journal) == 3
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert [j["token"] for j in state["submissions"].values()] == [
+        accepted.token
+    ]
+
+
+def test_cli_status_collects_what_submit_left_behind(
+    api, tmp_path, monkeypatch
+):
+    source = _write(tmp_path, hierarchy(1))
+    monkeypatch.setattr(submit_module, "SubmissionClient", _fake_client(api))
+    journal = str(tmp_path / "pids.json")
+    env = {
+        "EFI_AGENT_ENV": "testbed",
+        "EFI_AGENT_USERNAME": "21.11155/TIB",
+        "EFI_AGENT_PASSWORD": "secret",
+    }
+
+    submitted = CliRunner().invoke(
+        cli_main, ["submit", "-j", journal, "--no-wait", source], env=env
+    )
+    collected = CliRunner().invoke(
+        cli_main, ["status", "-j", journal, "--poll-interval", "0"], env=env
+    )
+
+    assert submitted.exit_code == 0, submitted.output
+    assert collected.exit_code == 0, collected.output
+    assert "succeeded" in collected.output
+    assert len(json.loads((tmp_path / "pids.json").read_text())) == 3
+
+
+def test_cli_max_records_cannot_exceed_the_api_limit(tmp_path):
+    source = _write(tmp_path, hierarchy(1))
+
+    result = CliRunner().invoke(
+        cli_main,
+        [
+            "submit",
+            "-j",
+            str(tmp_path / "pids.json"),
+            "--max-records",
+            "2001",
+            "--dry-run",
+            str(tmp_path / "out"),
+            source,
+        ],
+    )
+
+    assert result.exit_code == 2
